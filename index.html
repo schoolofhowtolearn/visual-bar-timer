@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Visual Bar Timer</title>
+<style>
+  :root{
+    --bg:#13151a;
+    --panel:#1c1f26;
+    --panel-edge:#262a33;
+    --ink:#eef0f3;
+    --ink-dim:#7d8392;
+    --accent:#ffb33d;
+    --z1:#3DA5F4; /* 0-25%経過: 青 */
+    --z2:#4CD37D; /* 25-50%経過: 緑 */
+    --z3:#FFD400; /* 50-75%経過: 黄 */
+    --z4:#FF4B4B; /* 75-100%経過: 赤 */
+    --seg-off:#2a2e37;
+    --mode-on-bg:#262b35;
+    --mode-on-ink:#f3f4f6;
+    font-size: 16px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--bg);
+    color:var(--ink);
+    font-family: "SF Pro Text", -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif;
+    overflow:hidden;
+    touch-action: manipulation;
+    user-select:none;
+  }
+  .app{
+    display:flex; flex-direction:column;
+    height:100vh; max-width:480px; margin:0 auto;
+    padding: env(safe-area-inset-top,16px) 16px env(safe-area-inset-bottom,16px) 16px;
+  }
+  .topbar{
+    display:flex; justify-content:space-between; align-items:center;
+    padding: 6px 2px 14px;
+  }
+  .brand{
+    font-size: 0.72rem; letter-spacing:0.18em; text-transform:uppercase;
+    color:var(--ink-dim); font-weight:600;
+  }
+  .iconbtn{
+    width:38px; height:38px; border-radius:11px;
+    background:var(--panel); border:1px solid var(--panel-edge);
+    color:var(--ink); display:flex; align-items:center; justify-content:center;
+    font-size:1.05rem; cursor:pointer;
+  }
+  .iconbtn.active{ background:var(--accent); color:#1a1300; border-color:var(--accent); }
+
+  .modeRow{
+    display:flex; gap:8px; margin-bottom:18px;
+  }
+  .modeBtn{
+    flex:1; padding:9px 4px; text-align:center; border-radius:11px;
+    background:var(--panel); border:1px solid var(--panel-edge);
+    color:var(--ink-dim); font-size:0.78rem; font-weight:600; letter-spacing:0.02em;
+    cursor:pointer;
+  }
+  .modeBtn.on{ color:var(--mode-on-ink); background:var(--mode-on-bg); border-color:var(--mode-on-bg); }
+
+  .stage{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:18px;
+  }
+
+  .phaseLabel{
+    font-size:0.78rem; letter-spacing:0.16em; text-transform:uppercase;
+    color:var(--ink-dim); height:1.2em;
+  }
+  .phaseLabel.work{ color:var(--z2); }
+  .phaseLabel.rest{ color:var(--z3); }
+
+  .clock{
+    font-size: 4.4rem; font-weight:700; letter-spacing:0.01em;
+    font-variant-numeric: tabular-nums;
+    line-height:1;
+  }
+  .clock .colon{ opacity:0.55; }
+  .clock{ cursor:pointer; }
+  .clock.editing{ color:var(--accent); }
+
+  .timeInputOverlay{
+    position:fixed; inset:0; background:rgba(0,0,0,0.55);
+    display:flex; align-items:center; justify-content:center;
+    z-index:50;
+  }
+  .timeInputCard{
+    background:var(--panel); border:1px solid var(--panel-edge);
+    border-radius:18px; padding:22px 24px; width:260px;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+  }
+  .timeInputCard .label{ font-size:0.72rem; letter-spacing:0.12em; color:var(--ink-dim); text-transform:uppercase; }
+  .timeInputCard .display{
+    font-size:2.4rem; font-weight:700; font-variant-numeric: tabular-nums;
+    letter-spacing:0.02em; min-height:1.2em;
+  }
+  .timeInputCard .display .unit{ font-size:1rem; color:var(--ink-dim); margin:0 4px 0 2px; font-weight:500;}
+  .keypad{
+    display:grid; grid-template-columns:repeat(3,1fr); gap:8px; width:100%;
+  }
+  .key{
+    padding:14px 0; text-align:center; border-radius:12px;
+    background:var(--seg-off); color:var(--ink); font-size:1.2rem; font-weight:600;
+    cursor:pointer;
+  }
+  .key:active{ background:#3a4150; }
+  .key.func{ background:transparent; color:var(--ink-dim); font-size:1rem; }
+  .timeInputActions{
+    display:flex; gap:10px; width:100%; margin-top:4px;
+  }
+  .timeInputActions button{
+    flex:1; padding:12px 0; border-radius:12px; border:none; font-weight:700; cursor:pointer;
+  }
+  .timeInputActions .cancel{ background:var(--seg-off); color:var(--ink); }
+  .timeInputActions .ok{ background:var(--accent); color:#1a1300; }
+
+  .bars{
+    display:flex; gap:4px; width:100%; max-width:360px; height:54px;
+  }
+  .seg{
+    flex:1; border-radius:5px; background:var(--seg-off);
+    transition: background 120ms linear, transform 120ms;
+  }
+  .seg.filled{ }
+  .seg.pulse{ transform:scaleY(1.08); }
+
+  .subline{
+    font-size:0.82rem; color:var(--ink-dim); min-height:1.2em;
+  }
+
+  .dialWrap{
+    display:flex; align-items:center; gap:14px; margin-top:4px;
+  }
+  .stepBtn{
+    width:54px; height:54px; border-radius:50%;
+    background:var(--panel); border:1px solid var(--panel-edge);
+    color:var(--ink); font-size:1.6rem; display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+  }
+  .stepBtn:active{ background:#262b35; }
+  .dialHint{
+    font-size:0.72rem; color:var(--ink-dim); text-align:center; width:90px;
+  }
+
+  .controls{
+    display:flex; gap:10px; padding: 14px 0 4px;
+  }
+  .ctrlBtn{
+    flex:1; padding:16px 0; border-radius:16px; text-align:center;
+    font-size:0.95rem; font-weight:700; letter-spacing:0.02em;
+    border:none; cursor:pointer;
+  }
+  .ctrlBtn.primary{ background:var(--accent); color:#1a1300; }
+  .ctrlBtn.primary.running{ background:#ff5a5f; color:#240000; }
+  .ctrlBtn.secondary{ background:var(--panel); color:var(--ink); border:1px solid var(--panel-edge); }
+
+  .repeatSettings{
+    display:flex; gap:10px; justify-content:center; margin-bottom:6px;
+  }
+  .repeatField{
+    background:var(--panel); border:1px solid var(--panel-edge); border-radius:12px;
+    padding:8px 12px; text-align:center; min-width:84px;
+  }
+  .repeatField label{ display:block; font-size:0.62rem; color:var(--ink-dim); letter-spacing:0.08em; text-transform:uppercase; margin-bottom:2px;}
+  .repeatField .val{ font-size:1.05rem; font-weight:700; }
+  .repeatField .arrows{ display:flex; justify-content:center; gap:10px; margin-top:4px; }
+  .repeatField .arrows span{ color:var(--ink-dim); font-size:0.9rem; cursor:pointer; padding:2px 6px;}
+
+  .hidden{ display:none !important; }
+
+  body.light{ --bg:#f4f5f7; --panel:#ffffff; --panel-edge:#e3e5ea; --ink:#1b1d22; --ink-dim:#888d99; --seg-off:#e7e9ed; --mode-on-bg:#1b1d22; --mode-on-ink:#ffffff; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="topbar">
+    <div class="brand">VISUAL BAR TIMER</div>
+    <div style="display:flex; gap:8px;">
+      <div class="iconbtn" id="soundBtn">🔊</div>
+      <div class="iconbtn" id="lightBtn">☼</div>
+    </div>
+  </div>
+
+  <div class="modeRow">
+    <div class="modeBtn on" id="modeNormal">通常計測</div>
+    <div class="modeBtn" id="modeRepeat">リピート計測</div>
+  </div>
+
+  <div class="repeatSettings hidden" id="repeatSettings">
+    <div class="repeatField">
+      <label>作業</label>
+      <div class="val" id="workVal">25分</div>
+      <div class="arrows"><span data-target="work" data-d="-1">−</span><span data-target="work" data-d="1">＋</span></div>
+    </div>
+    <div class="repeatField">
+      <label>休憩</label>
+      <div class="val" id="restVal">5分</div>
+      <div class="arrows"><span data-target="rest" data-d="-1">−</span><span data-target="rest" data-d="1">＋</span></div>
+    </div>
+    <div class="repeatField">
+      <label>回数</label>
+      <div class="val" id="repVal">4</div>
+      <div class="arrows"><span data-target="rep" data-d="-1">−</span><span data-target="rep" data-d="1">＋</span></div>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="phaseLabel" id="phaseLabel">&nbsp;</div>
+    <div class="clock" id="clock">25<span class="colon">:</span>00</div>
+    <div class="bars" id="bars"></div>
+    <div class="subline" id="subline">数字をタップして時間を入力</div>
+
+    <div class="dialWrap" id="dialWrap">
+      <div class="stepBtn" id="minusBtn">−</div>
+      <div class="dialHint" id="dialHint">分を長押しで秒切替</div>
+      <div class="stepBtn" id="plusBtn">＋</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="ctrlBtn secondary" id="resetBtn">リセット</button>
+    <button class="ctrlBtn primary" id="startBtn">スタート</button>
+  </div>
+</div>
+
+<div class="timeInputOverlay hidden" id="timeInputOverlay">
+  <div class="timeInputCard">
+    <div class="label" id="timeInputLabel">時間を入力</div>
+    <div class="display" id="timeInputDisplay">00<span class="unit">分</span>00<span class="unit">秒</span></div>
+    <div class="keypad">
+      <div class="key" data-k="1">1</div>
+      <div class="key" data-k="2">2</div>
+      <div class="key" data-k="3">3</div>
+      <div class="key" data-k="4">4</div>
+      <div class="key" data-k="5">5</div>
+      <div class="key" data-k="6">6</div>
+      <div class="key" data-k="7">7</div>
+      <div class="key" data-k="8">8</div>
+      <div class="key" data-k="9">9</div>
+      <div class="key func" data-k="clear">クリア</div>
+      <div class="key" data-k="0">0</div>
+      <div class="key func" data-k="back">⌫</div>
+    </div>
+    <div class="timeInputActions">
+      <button class="cancel" id="timeInputCancel">キャンセル</button>
+      <button class="ok" id="timeInputOk">設定</button>
+    </div>
+  </div>
+</div>
+
+<audio id="beep" preload="auto"></audio>
+
+<script>
+(function(){
+  const SEG_COUNT = 20;
+  const barsEl = document.getElementById('bars');
+  const clockEl = document.getElementById('clock');
+  const phaseLabelEl = document.getElementById('phaseLabel');
+  const sublineEl = document.getElementById('subline');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const minusBtn = document.getElementById('minusBtn');
+  const plusBtn = document.getElementById('plusBtn');
+  const dialHint = document.getElementById('dialHint');
+  const soundBtn = document.getElementById('soundBtn');
+  const lightBtn = document.getElementById('lightBtn');
+  const modeNormal = document.getElementById('modeNormal');
+  const modeRepeat = document.getElementById('modeRepeat');
+  const repeatSettings = document.getElementById('repeatSettings');
+  const workVal = document.getElementById('workVal');
+  const restVal = document.getElementById('restVal');
+  const repVal = document.getElementById('repVal');
+
+  // build segments
+  for(let i=0;i<SEG_COUNT;i++){
+    const d = document.createElement('div');
+    d.className = 'seg';
+    barsEl.appendChild(d);
+  }
+  const segs = Array.from(barsEl.children);
+
+  function zoneColor(fracElapsed){
+    // fracElapsed 0..1 of total time used up
+    if(fracElapsed < 0.25) return 'var(--z1)';
+    if(fracElapsed < 0.50) return 'var(--z2)';
+    if(fracElapsed < 0.75) return 'var(--z3)';
+    return 'var(--z4)';
+  }
+
+  let state = {
+    mode: 'normal', // normal | repeat
+    editUnit: 'min', // min | sec, for normal dial editing
+    totalSeconds: 25*60,
+    remaining: 25*60,
+    running: false,
+    soundOn: true,
+    light: false,
+    // repeat mode
+    workMin: 25,
+    restMin: 5,
+    reps: 4,
+    repIndex: 1,
+    repPhase: 'work', // work | rest
+    halfNotified: false,
+    timerHandle: null
+  };
+
+  function fmt(sec){
+    sec = Math.max(0, Math.round(sec));
+    const m = Math.floor(sec/60);
+    const s = sec%60;
+    return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+  }
+
+  function render(){
+    clockEl.innerHTML = fmt(state.remaining).replace(':','<span class="colon">:</span>');
+
+    let total = state.totalSeconds;
+    let used = total - state.remaining;
+    let frac = total>0 ? used/total : 0;
+    let filledCount = Math.round((1-frac)*SEG_COUNT); // remaining segs lit
+
+    segs.forEach((seg, idx) => {
+      // idx 0..19, light up from left = remaining time concept (like product: bar shrinks as countdown proceeds)
+      if(idx < filledCount){
+        // color depends on overall elapsed fraction at this point (gives 4-zone gradient feel)
+        const segFracPoint = (idx+0.5)/SEG_COUNT; // position along bar
+        seg.style.background = zoneColor(1-segFracPoint <= frac ? 1-segFracPoint : 1-segFracPoint);
+        seg.classList.add('filled');
+      } else {
+        seg.style.background = '';
+        seg.classList.remove('filled');
+      }
+    });
+
+    if(state.mode === 'repeat'){
+      phaseLabelEl.textContent = (state.repPhase === 'work' ? '作業中' : '休憩中') + `　${state.repIndex}/${state.reps}`;
+      phaseLabelEl.className = 'phaseLabel ' + (state.repPhase === 'work' ? 'work' : 'rest');
+    } else {
+      phaseLabelEl.textContent = '\u00A0';
+      phaseLabelEl.className = 'phaseLabel';
+    }
+
+    startBtn.textContent = state.running ? '一時停止' : (state.remaining < state.totalSeconds && state.remaining>0 ? '再開' : 'スタート');
+    startBtn.classList.toggle('running', state.running);
+  }
+
+  function playTone(freq, startOffset, duration, gainPeak){
+    const ctx = beep._ctx || (beep._ctx = new (window.AudioContext||window.webkitAudioContext)());
+    const t = ctx.currentTime + startOffset;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g); g.connect(ctx.destination);
+    g.gain.exponentialRampToValueAtTime(gainPeak, t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+duration);
+    o.start(t); o.stop(t+duration+0.02);
+  }
+
+  function tapSound(){
+    if(!state.soundOn) return;
+    playTone(1200, 0, 0.06, 0.12);
+  }
+
+  function beep(times){
+    if(!state.soundOn) return;
+    times = times || 1;
+    let t = 0;
+    for(let i=0;i<times;i++){
+      playTone(880, t, 0.2, 0.28);
+      t += 0.32;
+    }
+  }
+
+  let alarmInterval = null;
+  function startAlarmLoop(){
+    if(!state.soundOn){ return; }
+    stopAlarmLoop();
+    let plays = 0;
+    const playPattern = () => {
+      playTone(988, 0, 0.16, 0.32);
+      playTone(1318, 0.2, 0.16, 0.32);
+      playTone(988, 0.4, 0.22, 0.32);
+    };
+    playPattern();
+    alarmInterval = setInterval(() => {
+      plays += 1;
+      if(plays >= 8){ stopAlarmLoop(); return; }
+      playPattern();
+    }, 1100);
+  }
+  function stopAlarmLoop(){
+    if(alarmInterval){ clearInterval(alarmInterval); alarmInterval = null; }
+  }
+
+  function tick(){
+    if(!state.running) return;
+    state.remaining -= 1;
+
+    if(!state.halfNotified && state.remaining <= state.totalSeconds/2 && state.remaining > 0){
+      state.halfNotified = true;
+      beep(1);
+      sublineEl.textContent = '残り半分です';
+    }
+
+    if(state.remaining <= 0){
+      if(state.mode === 'repeat'){
+        beep(2);
+        advanceRepeatPhase();
+      } else {
+        state.remaining = 0;
+        state.running = false;
+        clearInterval(state.timerHandle);
+        startAlarmLoop();
+        sublineEl.textContent = '時間になりました';
+      }
+    }
+    render();
+  }
+
+  function advanceRepeatPhase(){
+    if(state.repPhase === 'work'){
+      if(state.repIndex >= state.reps){
+        // finished all reps without trailing rest? include rest after each work except maybe last
+        state.running = false;
+        clearInterval(state.timerHandle);
+        startAlarmLoop();
+        sublineEl.textContent = '全' + state.reps + 'セット完了';
+        state.totalSeconds = state.workMin*60;
+        state.remaining = state.totalSeconds;
+        return;
+      }
+      state.repPhase = 'rest';
+      state.totalSeconds = state.restMin*60;
+      state.remaining = state.totalSeconds;
+      state.halfNotified = false;
+      sublineEl.textContent = '休憩スタート';
+    } else {
+      state.repIndex += 1;
+      state.repPhase = 'work';
+      state.totalSeconds = state.workMin*60;
+      state.remaining = state.totalSeconds;
+      state.halfNotified = false;
+      sublineEl.textContent = '作業スタート';
+    }
+  }
+
+  function startStop(){
+    stopAlarmLoop();
+    tapSound();
+    if(state.running){
+      state.running = false;
+      clearInterval(state.timerHandle);
+      sublineEl.textContent = '一時停止中';
+    } else {
+      if(state.remaining <= 0){
+        resetTimer();
+      }
+      state.running = true;
+      state.timerHandle = setInterval(tick, 1000);
+      sublineEl.textContent = '計測中';
+    }
+    render();
+  }
+
+  function resetTimer(){
+    stopAlarmLoop();
+    tapSound();
+    state.running = false;
+    clearInterval(state.timerHandle);
+    state.halfNotified = false;
+    if(state.mode === 'repeat'){
+      state.repIndex = 1;
+      state.repPhase = 'work';
+      state.totalSeconds = state.workMin*60;
+    } else {
+      state.totalSeconds = state.totalSeconds; // unchanged
+    }
+    state.remaining = state.totalSeconds;
+    sublineEl.textContent = state.mode==='repeat' ? 'タップして作業/休憩時間を設定' : 'タップして時間を設定';
+    render();
+  }
+
+  // dial step buttons (normal mode): short tap = minute step, long press toggles sec mode
+  let pressTimer = null;
+  function bindStep(btn, dir){
+    btn.addEventListener('click', () => {
+      if(state.running) return;
+      tapSound();
+      if(state.mode === 'normal'){
+        const stepSec = state.editUnit === 'min' ? 60 : 5;
+        state.totalSeconds = Math.max(5, Math.min(199*60+59, state.totalSeconds + dir*stepSec));
+        state.remaining = state.totalSeconds;
+        render();
+      }
+    });
+  }
+  bindStep(minusBtn, -1);
+  bindStep(plusBtn, 1);
+
+  function longPressToggle(el){
+    el.addEventListener('touchstart', startPress);
+    el.addEventListener('mousedown', startPress);
+    function startPress(){
+      pressTimer = setTimeout(() => {
+        state.editUnit = state.editUnit === 'min' ? 'sec' : 'min';
+        dialHint.textContent = state.editUnit === 'min' ? '分を長押しで秒切替' : '秒を長押しで分切替';
+      }, 550);
+    }
+    ['touchend','mouseup','touchcancel','mouseleave'].forEach(ev=>{
+      el.addEventListener(ev, ()=>clearTimeout(pressTimer));
+    });
+  }
+  longPressToggle(minusBtn);
+  longPressToggle(plusBtn);
+
+  const timeInputOverlay = document.getElementById('timeInputOverlay');
+  const timeInputDisplay = document.getElementById('timeInputDisplay');
+  const timeInputLabel = document.getElementById('timeInputLabel');
+  const timeInputCancel = document.getElementById('timeInputCancel');
+  const timeInputOk = document.getElementById('timeInputOk');
+
+  let inputBuffer = '';
+  const MAX_TOTAL_SEC = 199*60+59;
+
+  function bufferToParts(buf){
+    const num = buf === '' ? 0 : parseInt(buf, 10);
+    let mins = Math.floor(num/100);
+    let secs = num%100;
+    if(secs > 59) secs = 59;
+    if(mins > 199) mins = 199;
+    return {mins, secs};
+  }
+
+  function renderInputDisplay(){
+    const {mins, secs} = bufferToParts(inputBuffer);
+    timeInputDisplay.innerHTML =
+      String(mins) + '<span class="unit">分</span>' +
+      String(secs).padStart(2,'0') + '<span class="unit">秒</span>';
+  }
+
+  function openTimeInput(){
+    if(state.running) return;
+    inputBuffer = '';
+    renderInputDisplay();
+    timeInputLabel.textContent = (state.mode === 'repeat')
+      ? (state.repPhase === 'work' ? '作業時間を入力' : '休憩時間を入力')
+      : '時間を入力';
+    timeInputOverlay.classList.remove('hidden');
+    clockEl.classList.add('editing');
+  }
+
+  function closeTimeInput(){
+    timeInputOverlay.classList.add('hidden');
+    clockEl.classList.remove('editing');
+  }
+
+  function confirmTimeInput(){
+    const {mins, secs} = bufferToParts(inputBuffer);
+    let totalSec = mins*60 + secs;
+    if(totalSec <= 0) totalSec = 5;
+    if(totalSec > MAX_TOTAL_SEC) totalSec = MAX_TOTAL_SEC;
+
+    if(state.mode === 'repeat'){
+      const wholeMin = Math.max(1, Math.round(totalSec/60));
+      if(state.repPhase === 'work'){
+        state.workMin = Math.min(180, wholeMin);
+        workVal.textContent = state.workMin + '分';
+      } else {
+        state.restMin = Math.min(60, wholeMin);
+        restVal.textContent = state.restMin + '分';
+      }
+    }
+    state.totalSeconds = totalSec;
+    state.remaining = totalSec;
+    state.halfNotified = false;
+    closeTimeInput();
+    render();
+  }
+
+  clockEl.addEventListener('click', openTimeInput);
+  timeInputCancel.addEventListener('click', closeTimeInput);
+  timeInputOk.addEventListener('click', confirmTimeInput);
+  timeInputOverlay.addEventListener('click', (e) => {
+    if(e.target === timeInputOverlay) closeTimeInput();
+  });
+
+  document.querySelectorAll('.key').forEach(key => {
+    key.addEventListener('click', () => {
+      tapSound();
+      const k = key.dataset.k;
+      if(k === 'clear'){
+        inputBuffer = '';
+      } else if(k === 'back'){
+        inputBuffer = inputBuffer.slice(0, -1);
+      } else {
+        inputBuffer = (inputBuffer + k).slice(-5);
+      }
+      renderInputDisplay();
+    });
+  });
+
+  startBtn.addEventListener('click', startStop);
+  resetBtn.addEventListener('click', resetTimer);
+
+  soundBtn.addEventListener('click', () => {
+    state.soundOn = !state.soundOn;
+    soundBtn.textContent = state.soundOn ? '🔊' : '🔇';
+    soundBtn.classList.toggle('active', state.soundOn);
+  });
+  soundBtn.classList.add('active');
+
+  lightBtn.addEventListener('click', () => {
+    state.light = !state.light;
+    document.body.classList.toggle('light', state.light);
+    lightBtn.textContent = state.light ? '☾' : '☼';
+    lightBtn.classList.toggle('active', state.light);
+  });
+
+  modeNormal.addEventListener('click', () => switchMode('normal'));
+  modeRepeat.addEventListener('click', () => switchMode('repeat'));
+
+  function switchMode(m){
+    if(state.running) return;
+    state.mode = m;
+    modeNormal.classList.toggle('on', m==='normal');
+    modeRepeat.classList.toggle('on', m==='repeat');
+    repeatSettings.classList.toggle('hidden', m!=='repeat');
+    document.getElementById('dialWrap').classList.toggle('hidden', m==='repeat');
+    if(m === 'repeat'){
+      state.repIndex = 1;
+      state.repPhase = 'work';
+      state.totalSeconds = state.workMin*60;
+    } else {
+      state.totalSeconds = 25*60;
+    }
+    state.remaining = state.totalSeconds;
+    state.halfNotified = false;
+    sublineEl.textContent = m==='repeat' ? '作業/休憩/回数を設定してスタート' : 'タップして時間を設定';
+    render();
+  }
+
+  document.querySelectorAll('.repeatField .arrows span').forEach(span => {
+    span.addEventListener('click', () => {
+      if(state.running) return;
+      const target = span.dataset.target;
+      const d = parseInt(span.dataset.d,10);
+      if(target === 'work'){
+        state.workMin = Math.max(1, Math.min(180, state.workMin + d));
+        workVal.textContent = state.workMin + '分';
+        if(state.repPhase==='work'){ state.totalSeconds = state.workMin*60; state.remaining = state.totalSeconds; }
+      } else if(target === 'rest'){
+        state.restMin = Math.max(1, Math.min(60, state.restMin + d));
+        restVal.textContent = state.restMin + '分';
+        if(state.repPhase==='rest'){ state.totalSeconds = state.restMin*60; state.remaining = state.totalSeconds; }
+      } else if(target === 'rep'){
+        state.reps = Math.max(1, Math.min(99, state.reps + d));
+        repVal.textContent = state.reps;
+      }
+      render();
+    });
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
