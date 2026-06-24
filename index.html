@@ -27,13 +27,14 @@
     background:var(--bg);
     color:var(--ink);
     font-family: "SF Pro Text", -apple-system, "Hiragino Sans", "Yu Gothic", sans-serif;
-    overflow:hidden;
+    overflow-y:auto;
+    overflow-x:hidden;
     touch-action: manipulation;
     user-select:none;
   }
   .app{
     display:flex; flex-direction:column;
-    height:100vh; max-width:480px; margin:0 auto;
+    min-height:100vh; max-width:480px; margin:0 auto;
     padding: env(safe-area-inset-top,16px) 16px env(safe-area-inset-bottom,16px) 16px;
   }
   .topbar{
@@ -65,10 +66,10 @@
 
   .stage{
     flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:18px;
+    gap:14px; max-height:60vh;
   }
 
-  .leftCol{ display:flex; flex-direction:column; flex:1; min-height:0; }
+  .leftCol{ display:flex; flex-direction:column; flex:0 1 auto; min-height:0; }
   .rightCol{ display:flex; flex-direction:column; }
 
   .phaseLabel{
@@ -246,7 +247,7 @@
 
     <div class="stage">
       <div class="phaseLabel" id="phaseLabel">&nbsp;</div>
-      <div class="clock" id="clock">25<span class="colon">:</span>00</div>
+      <div class="clock" id="clock">10<span class="colon">:</span>00</div>
       <div class="bars" id="bars"></div>
       <div class="subline" id="subline">数字をタップして時間を入力</div>
     </div>
@@ -333,8 +334,8 @@
   let state = {
     mode: 'normal', // normal | repeat
     editUnit: 'min', // min | sec, for normal dial editing
-    totalSeconds: 25*60,
-    remaining: 25*60,
+    totalSeconds: 10*60,
+    remaining: 10*60,
     running: false,
     soundOn: true,
     light: true,
@@ -679,7 +680,7 @@
       state.repPhase = 'work';
       state.totalSeconds = state.workMin*60;
     } else {
-      state.totalSeconds = 25*60;
+      state.totalSeconds = 10*60;
     }
     state.remaining = state.totalSeconds;
     state.halfNotified = false;
